@@ -73,6 +73,7 @@ import com.example.ui.theme.VantaCharcoal900
 import com.example.ui.theme.VantaTheme
 import com.example.ui.viewmodel.VantaViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -104,7 +105,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppContent(auth: FirebaseAuth = Firebase.auth) {
+fun AppContent() {
+  val context = LocalContext.current
+  val firebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+  if (!firebaseReady) {
+    VantaWorkbenchShell(currentUserId = "local-device")
+    return
+  }
+
+  val auth = remember { Firebase.auth }
   var currentUser by remember { mutableStateOf(auth.currentUser) }
   DisposableEffect(auth) {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->

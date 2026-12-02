@@ -3,6 +3,7 @@ package com.example.firebase
 import android.content.Context
 import com.example.R
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -16,74 +17,93 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
 class CloudSyncRepository(
-  private val db: FirebaseFirestore,
-  private val auth: FirebaseAuth = Firebase.auth,
+  private val db: FirebaseFirestore?,
+  private val auth: FirebaseAuth?,
 ) {
   constructor(context: Context) : this(
-    FirebaseFirestore.getInstance(
-      context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    db = if (FirebaseApp.getApps(context).isNotEmpty()) {
+      runCatching {
+        FirebaseFirestore.getInstance(
+          context.applicationContext.getString(R.string.firestore_database_id)
+        )
+      }.getOrNull()
+    } else null,
+    auth = if (FirebaseApp.getApps(context).isNotEmpty()) {
+      runCatching { Firebase.auth }.getOrNull()
+    } else null,
   )
 
+  private fun requireDb(): FirebaseFirestore =
+    db ?: throw IllegalStateException("Firestore unavailable: Firebase is not configured in this build.")
+
   private fun requireUserId(): String =
-    auth.currentUser?.uid
+    auth?.currentUser?.uid
       ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
-  fun observeOperations(userId: String): Flow<List<OperationLog>> = flow {
-    val uid = requireUserId()
-    check(uid == userId) { "Signed-in user mismatch." }
-    val path = "users/$uid/operations"
-    emitAll(
-      db.collection("users").document(uid).collection("operations")
-        .orderBy("createdAt", Query.Direction.DESCENDING)
-        .limit(50)
-        .snapshots()
-        .map { snapshot ->
-          snapshot.toObjects(OperationLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        }
-        .catch { error ->
-          val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-          if (firestoreError == null && error is CancellationException) throw error
-          val exceptionToLog = firestoreError ?: (error as? Exception)
-          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+  fun observeOperations(userId: String): Flow<List<OperationLog>> {
+    val firestore = db ?: return flowOf(emptyList())
+    val firebaseAuth = auth ?: return flowOf(emptyList())
+    return flow {
+      val uid = requireUserId()
+      check(uid == userId) { "Signed-in user mismatch." }
+      val path = "users/$uid/operations"
+      emitAll(
+        firestore.collection("users").document(uid).collection("operations")
+          .orderBy("createdAt", Query.Direction.DESCENDING)
+          .limit(50)
+          .snapshots()
+          .map { snapshot ->
+            snapshot.toObjects(OperationLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
           }
-          throw error
-        }
-    )
+          .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val exceptionToLog = firestoreError ?: (error as? Exception)
+            if (exceptionToLog != null && firebaseAuth.currentUser?.uid == uid) {
+              handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            }
+            throw error
+          }
+      )
+    }
   }
 
-  fun observeReports(userId: String): Flow<List<SecurityReport>> = flow {
-    val uid = requireUserId()
-    check(uid == userId) { "Signed-in user mismatch." }
-    val path = "users/$uid/reports"
-    emitAll(
-      db.collection("users").document(uid).collection("reports")
-        .orderBy("createdAt", Query.Direction.DESCENDING)
-        .limit(30)
-        .snapshots()
-        .map { snapshot ->
-          snapshot.toObjects(SecurityReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        }
-        .catch { error ->
-          val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-          if (firestoreError == null && error is CancellationException) throw error
-          val exceptionToLog = firestoreError ?: (error as? Exception)
-          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+  fun observeReports(userId: String): Flow<List<SecurityReport>> {
+    val firestore = db ?: return flowOf(emptyList())
+    val firebaseAuth = auth ?: return flowOf(emptyList())
+    return flow {
+      val uid = requireUserId()
+      check(uid == userId) { "Signed-in user mismatch." }
+      val path = "users/$uid/reports"
+      emitAll(
+        firestore.collection("users").document(uid).collection("reports")
+          .orderBy("createdAt", Query.Direction.DESCENDING)
+          .limit(30)
+          .snapshots()
+          .map { snapshot ->
+            snapshot.toObjects(SecurityReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
           }
-          throw error
-        }
-    )
+          .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val exceptionToLog = firestoreError ?: (error as? Exception)
+            if (exceptionToLog != null && firebaseAuth.currentUser?.uid == uid) {
+              handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            }
+            throw error
+          }
+      )
+    }
   }
 
   suspend fun createOperation(
@@ -94,14 +114,18 @@ class CloudSyncRepository(
     findingsCount: Long = 0L,
     severity: String = "INFO",
   ): Result<String> {
+    if (db == null || auth == null) {
+      return Result.failure(IllegalStateException("Cloud sync unavailable in offline build."))
+    }
     val docId = "op_${UUID.randomUUID().toString().replace("-", "").take(20)}"
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/operations/$docId"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
       val cleanTarget = target.trim().ifBlank { "local" }.take(256)
       val cleanSummary = summary.trim().take(2000)
       val cleanCount = findingsCount.coerceIn(0L, 100_000L)
-      val docRef = db.collection("users").document(uid).collection("operations").document(docId)
+      val docRef = firestore.collection("users").document(uid).collection("operations").document(docId)
       docPath = docRef.path
       val payload = mapOf(
         "userId" to uid,
@@ -131,11 +155,15 @@ class CloudSyncRepository(
     findingsCount: Long,
     severity: String,
   ): Result<Unit> {
+    if (db == null || auth == null) {
+      return Result.failure(IllegalStateException("Cloud sync unavailable in offline build."))
+    }
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/operations/$operationId"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
       require(operationId.isNotBlank()) { "Operation ID must not be blank." }
-      val docRef = db.collection("users").document(uid).collection("operations").document(operationId)
+      val docRef = firestore.collection("users").document(uid).collection("operations").document(operationId)
       docPath = docRef.path
       docRef.update(
         mapOf(
@@ -156,10 +184,14 @@ class CloudSyncRepository(
   }
 
   suspend fun deleteOperation(operationId: String): Result<Unit> {
+    if (db == null || auth == null) {
+      return Result.failure(IllegalStateException("Cloud sync unavailable in offline build."))
+    }
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/operations/$operationId"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
-      val docRef = db.collection("users").document(uid).collection("operations").document(operationId)
+      val docRef = firestore.collection("users").document(uid).collection("operations").document(operationId)
       docPath = docRef.path
       docRef.delete().await()
       Result.success(Unit)
@@ -178,11 +210,15 @@ class CloudSyncRepository(
     riskScore: Long,
     content: String,
   ): Result<String> {
+    if (db == null || auth == null) {
+      return Result.failure(IllegalStateException("Cloud sync unavailable in offline build."))
+    }
     val docId = "rep_${UUID.randomUUID().toString().replace("-", "").take(20)}"
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/reports/$docId"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
-      val docRef = db.collection("users").document(uid).collection("reports").document(docId)
+      val docRef = firestore.collection("users").document(uid).collection("reports").document(docId)
       docPath = docRef.path
       val payload = mapOf(
         "userId" to uid,
@@ -205,10 +241,14 @@ class CloudSyncRepository(
   }
 
   suspend fun deleteReport(reportId: String): Result<Unit> {
+    if (db == null || auth == null) {
+      return Result.failure(IllegalStateException("Cloud sync unavailable in offline build."))
+    }
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/reports/$reportId"
     return try {
+      val firestore = requireDb()
       val uid = requireUserId()
-      val docRef = db.collection("users").document(uid).collection("reports").document(reportId)
+      val docRef = firestore.collection("users").document(uid).collection("reports").document(reportId)
       docPath = docRef.path
       docRef.delete().await()
       Result.success(Unit)
