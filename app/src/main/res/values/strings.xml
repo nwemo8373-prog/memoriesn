@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Vanta Hacker X</string>
+    <string name="nav_overview">الرئيسية</string>
+    <string name="nav_scanner">فحص الشبكة</string>
+    <string name="nav_ports">المنافذ</string>
+    <string name="nav_packets">الحزم</string>
+    <string name="nav_mitm">مختبر MITM</string>
+
+    <string name="overview_title">لوحة التحكم والبيانات</string>
+    <string name="overview_subtitle">حالة الواجهات الفعلية وقاعدة البيانات المحلية</string>
+    <string name="scanner_title">Network Scanner</string>
+    <string name="ports_title">Port Scanner</string>
+    <string name="packets_title">Packet Analyzer</string>
+    <string name="mitm_title">Isolated MITM Lab</string>
+
+    <string name="action_start_scan">بدء الفحص</string>
+    <string name="action_stop_scan">إيقاف</string>
+    <string name="action_clear_history">مسح السجل</string>
+    <string name="action_export_report">تصدير JSON</string>
+    <string name="action_import_pcap">استيراد PCAP</string>
+    <string name="action_start_capture">تشغيل الالتقاط</string>
+    <string name="action_stop_capture">إيقاف الالتقاط</string>
+    <string name="action_start_lab">تشغيل الخادم والوسيط</string>
+    <string name="action_stop_lab">إيقاف المختبر</string>
+    <string name="action_run_exchange">تنفيذ اتصال فعلي</string>
+
+    <string name="cd_refresh_interfaces">تحديث واجهات الشبكة</string>
+    <string name="cd_delete_session">حذف الجلسة</string>
+    <string name="cd_scan_host_ports">فحص منافذ هذا الجهاز</string>
+    <string name="cd_close_sheet">إغلاق التفاصيل</string>
+    <string name="cd_clear_packets">مسح الحزم</string>
+</resources>

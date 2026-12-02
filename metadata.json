@@ -1,0 +1,6 @@
+{
+  "name": "Vanta Hacker X",
+  "description": "Android cybersecurity and network diagnostics workbench with AI command terminal, Network & Port Scanner, Packet Analyzer, isolated MITM Lab, Web Security Auditor, and static APK Analyzer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

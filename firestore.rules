@@ -1,0 +1,136 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidToolType(t) {
+      return t in [
+        'NETWORK_SCAN',
+        'PORT_SCAN',
+        'PACKET_CAPTURE',
+        'MITM_LAB',
+        'WEB_AUDIT',
+        'APK_ANALYSIS',
+        'AI_TERMINAL'
+      ];
+    }
+
+    function isValidStatus(s) {
+      return s in ['RUNNING', 'COMPLETED', 'FAILED'];
+    }
+
+    function isValidSeverity(sev) {
+      return sev in ['INFO', 'LOW', 'MEDIUM', 'HIGH'];
+    }
+
+    function isValidOperationLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidToolType(data.toolType) &&
+             data.target is string && data.target.size() >= 1 && data.target.size() <= 256 &&
+             isValidStatus(data.status) &&
+             data.summary is string && data.summary.size() <= 2000 &&
+             data.findingsCount is int && data.findingsCount >= 0 && data.findingsCount <= 100000 &&
+             isValidSeverity(data.severity) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSecurityReport(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.toolType is string && data.toolType.size() >= 1 && data.toolType.size() <= 40 &&
+             data.target is string && data.target.size() >= 1 && data.target.size() <= 256 &&
+             data.riskScore is int && data.riskScore >= 0 && data.riskScore <= 100 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 20000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/operations/{operationId} {
+      allow get: if isOwner(userId) && isValidId(operationId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(operationId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'toolType', 'target', 'status',
+                         'summary', 'findingsCount', 'severity',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'toolType', 'target', 'status',
+                         'summary', 'findingsCount', 'severity',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidOperationLog(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(operationId) &&
+                       isValidOperationLog(incoming(), userId) &&
+                       existing().status == 'RUNNING' &&
+                       incoming().userId == existing().userId &&
+                       incoming().toolType == existing().toolType &&
+                       incoming().target == existing().target &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'summary', 'findingsCount', 'severity', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(operationId);
+    }
+
+    match /users/{userId}/reports/{reportId} {
+      allow get: if isOwner(userId) && isValidId(reportId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'toolType', 'target',
+                         'riskScore', 'content', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'toolType', 'target',
+                         'riskScore', 'content', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSecurityReport(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       isValidSecurityReport(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'riskScore', 'content', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(reportId);
+    }
+  }
+}

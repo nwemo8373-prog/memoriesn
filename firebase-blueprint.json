@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "OperationLog": {
+      "title": "OperationLog",
+      "description": "Cloud-synced security operation execution record scoped to an authenticated operator.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the operator."
+        },
+        "toolType": {
+          "type": "string",
+          "enum": [
+            "NETWORK_SCAN",
+            "PORT_SCAN",
+            "PACKET_CAPTURE",
+            "MITM_LAB",
+            "WEB_AUDIT",
+            "APK_ANALYSIS",
+            "AI_TERMINAL"
+          ],
+          "description": "Module that executed the operation."
+        },
+        "target": {
+          "type": "string",
+          "description": "Authorized target IP, CIDR, URL, or APK identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["RUNNING", "COMPLETED", "FAILED"],
+          "description": "Execution lifecycle state."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Concise factual execution summary."
+        },
+        "findingsCount": {
+          "type": "integer",
+          "description": "Number of hosts, open ports, packets, or audit findings recorded."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["INFO", "LOW", "MEDIUM", "HIGH"],
+          "description": "Highest observed risk level."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when operation started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when operation updated."
+        }
+      },
+      "required": [
+        "userId",
+        "toolType",
+        "target",
+        "status",
+        "summary",
+        "findingsCount",
+        "severity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SecurityReport": {
+      "title": "SecurityReport",
+      "description": "Persisted analytical report generated from real tool execution results.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the report owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Report title."
+        },
+        "toolType": {
+          "type": "string",
+          "description": "Source tool or combined report category."
+        },
+        "target": {
+          "type": "string",
+          "description": "Target evaluated in the report."
+        },
+        "riskScore": {
+          "type": "integer",
+          "description": "Computed risk score 0..100."
+        },
+        "content": {
+          "type": "string",
+          "description": "Structured report body."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "toolType",
+        "target",
+        "riskScore",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/operations/{operationId}": {
+      "schema": {
+        "$ref": "#/entities/OperationLog"
+      },
+      "description": "Per-user cloud operation logs synced from Vanta Hacker X modules."
+    },
+    "/users/{userId}/reports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/SecurityReport"
+      },
+      "description": "Per-user saved security assessment reports."
+    }
+  }
+}
