@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -21,18 +21,24 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Configure Android SDK and licenses
+      - name: Install Android 36.1 SDK & accept all licenses
         run: |
+          set +o pipefail
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           mkdir -p "$SDK_ROOT/licenses"
-          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$SDK_ROOT/licenses/android-sdk-license"
-          printf "\nd56f5187479451eabf01fb78af6dfcb131a6481e" >> "$SDK_ROOT/licenses/android-sdk-license"
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" \
+              || "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36" \
+              || true
+          fi
 
-      - name: Prepare debug keystore
+      - name: Prepare env & debug keystore
         run: |
+          [ -f .env ] || cp .env.example .env
           if [ -f debug.keystore.base64 ] && tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null && [ -s debug.keystore ]; then
             echo "Restored debug.keystore from debug.keystore.base64"
           else
@@ -44,7 +50,7 @@ jobs:
           fi
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
 
@@ -57,16 +63,20 @@ jobs:
         run: gradle :app:testDebugUnitTest --tests com.example.VantaEnginesTest --tests com.example.ExampleUnitTest --no-daemon
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Vanta-Hacker-X-APK
           path: Vanta-Hacker-X.apk
 
       - name: Publish APK to GitHub Release
-        uses: softprops/action-gh-release@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
         continue-on-error: true
-        with:
-          tag_name: v1.0-latest
-          name: Vanta Hacker X (Direct APK)
-          body: Direct installable Android APK built cleanly from source.
-          files: Vanta-Hacker-X.apk
+        run: |
+          if gh release view v1.0-latest >/dev/null 2>&1; then
+            gh release upload v1.0-latest Vanta-Hacker-X.apk --clobber
+          else
+            gh release create v1.0-latest Vanta-Hacker-X.apk \
+              --title "Vanta Hacker X (Direct APK)" \
+              --notes "Direct installable Android APK built cleanly from source."
+          fi
